@@ -1,5 +1,5 @@
 import type { Part, PartId } from "../../../solver/circuit.ts";
-import type { ControlMark, Difficulty, Draft, GridKey, Question, Rng } from "../../model.ts";
+import type { ControlMark, Difficulty, Draft, GridKey, Port, Question, Rng } from "../../model.ts";
 import { gridKey } from "../../schematic.ts";
 
 // Every circuit here is a ladder between a top rail (y = 0) and a grounded bottom rail (y = 3),
@@ -7,8 +7,8 @@ import { gridKey } from "../../schematic.ts";
 //
 // A dependent source is placed only where the node equations stay sign-definite for every gain:
 // its current leaves the node at the + end of its control voltage (or the node whose voltage it
-// copies), or its voltage opposes the current it is driven by. Then no draft is singular and no
-// answer comes from two terms nearly cancelling.
+// copies), or its voltage opposes the current it is driven by. Then no draft is singular, no
+// answer comes from two terms nearly cancelling, and every Thévenin resistance is positive.
 
 export type Wire = readonly [GridKey, GridKey];
 export type Resistor = Extract<Part, { kind: "resistor" }>;
@@ -52,6 +52,21 @@ export const powerDeliveredBy = (part: PartId): Question => ({
   label: { main: "p", sub: "s" },
   quantity: { kind: "power", part, sense: "delivered" },
 });
+
+// The port sits one unit right of the last column, at the end of a stub on each rail.
+export const PORT: Port = { a: top(10), b: bottom(10) };
+
+export function portQuestions(rng: Rng): readonly [Question, ...Question[]] {
+  const third = rng.pick<Question>([
+    { label: { main: "I", sub: "N" }, quantity: { kind: "nortonCurrent", port: PORT } },
+    { label: { main: "P", sub: "max" }, quantity: { kind: "maxPower", port: PORT } },
+  ]);
+  return [
+    { label: { main: "V", sub: "Th" }, quantity: { kind: "theveninVoltage", port: PORT } },
+    { label: { main: "R", sub: "Th" }, quantity: { kind: "theveninResistance", port: PORT } },
+    third,
+  ];
+}
 
 // The parts each kind of question may ask about: none carries a control mark, and every answer
 // depends on the dependent source.

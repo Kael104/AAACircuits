@@ -2,12 +2,14 @@ import type { Part } from "../../../solver/circuit.ts";
 import type { Difficulty, Draft, Rng, Template } from "../../model.ts";
 import type { Resistor } from "./shared.ts";
 import {
+  PORT,
   bottom,
   chain,
   currentMark,
   currentThrough,
   draft,
   pickQuestions,
+  portQuestions,
   ratioGain,
   resistor,
   top,
@@ -61,29 +63,37 @@ function returned(rng: Rng): Draft {
   });
 }
 
-// F1 draws β·iₓ from the near node, with iₓ the current R2 carries on down the ladder, so R1
-// carries (1 + β)·iₓ.
+// F1 draws β·iₓ from the near node, with iₓ the current R2 carries on toward the terminals, so
+// R1 carries (1 + β)·iₓ. The ladder ends in R5 or in terminals a and b.
 //
-// V1 ─ R1 ─┬─ R2 ─┬─ R4 ─┐
-//  │       F1     R3     R5
-//  └───────┴──────┴──────┘
+// V1 ─ R1 ─┬─ R2 ─┬─ R4 ─┬           V1 ─ R1 ─┬─ R2 ─┬─ R4 ── o a
+//  │       F1     R3     R5     or     │       F1     R3
+//  └───────┴──────┴──────┘             └───────┴──────┴─────── o b
 function drawnAhead(rng: Rng): Draft {
   const r2 = resistor(rng, "R2", top(3), top(6));
   const f1: Part = { kind: "cccs", id: "F1", a: top(3), b: bottom(3), controlPart: r2.id, gain: ratioGain(rng) };
+  const parts: Part[] = [
+    voltageSource(rng),
+    resistor(rng, "R1", top(0), top(3)),
+    f1,
+    r2,
+    resistor(rng, "R3", top(6), bottom(6)),
+    resistor(rng, "R4", top(6), top(9)),
+  ];
+  const shared = { mark: currentMark(r2.id), source: f1.id };
+  if (rng.float() < 0.5) {
+    return draft(rng, "hard", {
+      ...shared,
+      parts,
+      wires: [...chain(bottom(0), bottom(3), bottom(6), PORT.b), [top(9), PORT.a]],
+      questions: portQuestions(rng),
+    });
+  }
   const outside = ["R1", "R3", "R4", "R5"];
   return draft(rng, "hard", {
-    parts: [
-      voltageSource(rng),
-      resistor(rng, "R1", top(0), top(3)),
-      f1,
-      r2,
-      resistor(rng, "R3", top(6), bottom(6)),
-      resistor(rng, "R4", top(6), top(9)),
-      resistor(rng, "R5", top(9), bottom(9)),
-    ],
+    ...shared,
+    parts: [...parts, resistor(rng, "R5", top(9), bottom(9))],
     wires: chain(bottom(0), bottom(3), bottom(6), bottom(9)),
-    mark: currentMark(r2.id),
-    source: f1.id,
     questions: pickQuestions(rng, { current: outside, voltage: outside, power: ["F1", "V1"] }, 3),
   });
 }

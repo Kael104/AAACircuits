@@ -1,6 +1,7 @@
 import type { Part } from "../../../solver/circuit.ts";
 import type { Difficulty, Draft, Rng, Template } from "../../model.ts";
 import {
+  PORT,
   bottom,
   chain,
   currentMark,
@@ -8,6 +9,7 @@ import {
   draft,
   ohmsGain,
   pickQuestions,
+  portQuestions,
   resistor,
   top,
   voltageAcross,
@@ -51,28 +53,37 @@ function series(rng: Rng): Draft {
   });
 }
 
-// H1 drops r·iₓ in the direction iₓ flows, with iₓ the current out through R4.
+// H1 drops r·iₓ in the direction iₓ flows, with iₓ the current out through R4. With terminals a
+// and b open iₓ = 0, so V_Th is the R1–R2–R3 divider's output, while a short makes H1 count.
 //
-// V1 ─ R1 ─┬─ H1 ─┬─ R4 ─┐
-//  │       R2     R3     R5
-//  └───────┴──────┴──────┘
+// V1 ─ R1 ─┬─ H1 ─┬─ R4 ─┬           V1 ─ R1 ─┬─ H1 ─┬─ R4 ── o a
+//  │       R2     R3     R5     or     │       R2     R3
+//  └───────┴──────┴──────┘             └───────┴──────┴─────── o b
 function outputSensed(rng: Rng): Draft {
   const r4 = resistor(rng, "R4", top(6), top(9));
   const h1: Part = { kind: "ccvs", id: "H1", a: top(3), b: top(6), controlPart: r4.id, gain: ohmsGain(rng) };
+  const parts: Part[] = [
+    voltageSource(rng),
+    resistor(rng, "R1", top(0), top(3)),
+    resistor(rng, "R2", top(3), bottom(3)),
+    h1,
+    resistor(rng, "R3", top(6), bottom(6)),
+    r4,
+  ];
+  const shared = { mark: currentMark(r4.id), source: h1.id };
+  if (rng.float() < 0.5) {
+    return draft(rng, "hard", {
+      ...shared,
+      parts,
+      wires: [...chain(bottom(0), bottom(3), bottom(6), PORT.b), [top(9), PORT.a]],
+      questions: portQuestions(rng),
+    });
+  }
   const outside = ["R1", "R2", "R3", "R5"];
   return draft(rng, "hard", {
-    parts: [
-      voltageSource(rng),
-      resistor(rng, "R1", top(0), top(3)),
-      resistor(rng, "R2", top(3), bottom(3)),
-      h1,
-      resistor(rng, "R3", top(6), bottom(6)),
-      r4,
-      resistor(rng, "R5", top(9), bottom(9)),
-    ],
+    ...shared,
+    parts: [...parts, resistor(rng, "R5", top(9), bottom(9))],
     wires: chain(bottom(0), bottom(3), bottom(6), bottom(9)),
-    mark: currentMark(r4.id),
-    source: h1.id,
     questions: pickQuestions(rng, { current: outside, voltage: outside, power: ["H1", "V1"] }, 3),
   });
 }
