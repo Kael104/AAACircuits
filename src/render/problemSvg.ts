@@ -10,6 +10,8 @@ const TEXT_SIZE = 13;
 const LINE = 20;
 const INDENT = 30;
 const FIRST_BASELINE = 14;
+// From the drawing's lowest ink to the top of the first question line, whose capitals start 4 px lower.
+const FIGURE_GAP = 16;
 // Room under the last baseline for a descender below a lowered subscript.
 const BOTTOM_PADDING = 6;
 
@@ -50,8 +52,9 @@ function numberedLines(top: number, number: number, lines: readonly (readonly Ru
 export function problemSvg(problem: Problem, { number }: { number: number }): RenderedSvg {
   const questions = problem.answers.map((a) => a.question);
   const figure = schematicFigure(problem.schematic, questions, WIDTH);
-  const height = figure.height + questions.length * LINE + BOTTOM_PADDING;
-  const body = figure.body + numberedLines(figure.height, number, questions.map(questionRuns));
+  const top = figure.height + FIGURE_GAP;
+  const height = top + questions.length * LINE + BOTTOM_PADDING;
+  const body = figure.body + numberedLines(top, number, questions.map(questionRuns));
   return { svg: svgDocument(WIDTH, height, body), width: WIDTH, height };
 }
 

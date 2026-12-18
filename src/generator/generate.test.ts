@@ -3,11 +3,11 @@ import { test } from "node:test";
 import type { Part, PartId } from "../solver/circuit.ts";
 import { formatValue } from "./format.ts";
 import { answerDraft, generateProblem } from "./generate.ts";
-import type { Difficulty, Draft, Problem, Unit, WorksheetSpec } from "./model.ts";
+import type { Difficulty, Draft, Problem, Topic, Unit } from "./model.ts";
 import { createRng, deriveSeed } from "./rng.ts";
 import { structuralProblems } from "./schematic.ts";
 import { seriesParallel } from "./templates/dcResistive/seriesParallel.ts";
-import { templatesByTopic } from "./templates/index.ts";
+import { availableTopics, templatesByTopic } from "./templates/index.ts";
 import { referenceDraft } from "./testing/referenceDraft.ts";
 import { buildWorksheet } from "./worksheet.ts";
 
@@ -202,30 +202,72 @@ test("answers match a series-parallel analysis of the drawing", () => {
   }
 });
 
-function answerKey(spec: WorksheetSpec): string[] {
-  return buildWorksheet(spec).map((p) =>
-    p.answers.map((a) => `${a.question.label.main}${a.question.label.sub ?? ""} = ${formatValue(a.value, a.unit)}`).join(", "),
-  );
-}
+const answerLine = (problem: Problem): string =>
+  problem.answers.map((a) => `${a.question.label.main}${a.question.label.sub ?? ""} = ${formatValue(a.value, a.unit)}`).join(", ");
 
-// Any change to generation output for a URL already shared must fail here. Hard seed 2 by hand:
-// I2's 5 mA and I3's 4 mA come into the top node and I1's 2 mA leaves, so 7 mA flows down through
-// R1's 2.2k, the node sits at 15.4 V, and I2 delivers 15.4 V × 5 mA = 77.0 mW.
-test("pinned worksheets keep their answers", () => {
-  const spec = (difficulty: Difficulty): WorksheetSpec => ({ version: 1, difficulty, topics: ["dcResistive"], seeds: [1, 2, 3, 0xffffffff] });
-  assert.deepEqual(answerKey(spec("easy")), ["ix = 1.00 mA", "ix = 1.00 mA", "v = 1.80 V", "vo = 3.96 V"]);
-  assert.deepEqual(answerKey(spec("medium")), [
-    "v = −1.50 V, ps = −1.50 mW",
-    "v = −1.94 V, ps = 5.82 mW",
-    "v = 1.53 V, ix = 1.53 mA",
-    "vo = 5.20 V, vx = 8.09 V",
-  ]);
-  assert.deepEqual(answerKey(spec("hard")), [
-    "v = 990 mV, ix = 450 μA, ps = −990 μW",
-    "v = 15.4 V, ix = 7.00 mA, ps = 77.0 mW",
-    "v = −2.70 V, ix = 1.00 mA, ps = 10.8 mW",
-    "vo = 3.73 V, ix = 2.09 mA, ps = 41.7 mW",
-  ]);
+// In every topic, these seeds pick a different template each.
+const PINNED_SEEDS = [1, 4, 7, 12];
+
+const PINS: Record<Topic, Record<Difficulty, readonly string[]>> = {
+  dcResistive: {
+    // By hand, seed 12: V2's 15 V less V1's 7 V drives R1 + R2 = 2.2k + 4.7k, so i = 8 V / 6.9k = 1.16 mA.
+    easy: ["ix = 1.00 mA", "iL = 5.02 mA", "vo = 3.35 V", "i = 1.16 mA"],
+    medium: ["v = −1.50 V, ps = −1.50 mW", "iL = −1.38 mA, ix = 1.38 mA", "ix = 437 μA, vo = 11.6 V", "vx = 2.84 V, ps = 9.13 mW"],
+    hard: [
+      "v = 990 mV, ix = 450 μA, ps = −990 μW",
+      "iL = 508 μA, vx = 3.46 V, ps = 13.8 mW",
+      "ix = 471 μA, vo = 1.97 V, ps = 18.4 mW",
+      "i = 406 μA, vx = −1.91 V, ps = −8.53 mW",
+    ],
+  },
+  nodalMesh: {
+    // By hand, seed 1: (13 − v)/3.3k + (12 − v)/8.2k = v/1.5k at R2's top gives v = 4.95 V, so iₓ = (13 − 4.95) V / 3.3k = 2.44 mA.
+    easy: ["ix = 2.44 mA", "ix = 2.98 mA", "va = 10.5 V", "ix = 2.70 mA"],
+    medium: ["ix = −455 μA, vo = 9.54 V", "ix = −370 μA, vo = 10.2 V", "va = 10.5 V, ix = 3.30 mA", "vb = 5.98 V, ix = 470 μA"],
+    hard: [
+      "ix = −1.53 mA, iy = −2.08 mA, vo = 2.55 V",
+      "ix = −2.94 mA, iy = 2.86 mA, ps = 3.68 mW",
+      "va = 6.97 V, vb = 11.4 V, ix = −4.21 mA",
+      "vb = 351 mV, ix = −2.11 mA, vo = −7.35 V",
+    ],
+  },
+  thevenin: {
+    // By hand, seed 7: with V1 shorted, R1 and R2 are in parallel across the port: 2.7k · 3.3k / 6k = 1.485 kΩ, printed 1.49 kΩ.
+    easy: ["VTh = 30.3 V", "Pmax = 2.20 mW", "RTh = 1.49 kΩ", "RTh = 8.30 kΩ"],
+    medium: ["VTh = −31.8 V, RTh = 3.63 kΩ", "RTh = 2.12 kΩ, Pmax = 886 μW", "VTh = 8.58 V, RTh = 1.22 kΩ", "IN = −1.63 mA, RTh = 1.27 kΩ"],
+    hard: [
+      "VTh = −11.5 V, RTh = 3.71 kΩ, Pmax = 8.90 mW",
+      "VTh = 2.74 V, RTh = 3.92 kΩ, Pmax = 479 μW",
+      "VTh = 8.58 V, RTh = 3.42 kΩ, IN = 2.51 mA",
+      "IN = 836 μA, RTh = 2.47 kΩ, Pmax = 432 μW",
+    ],
+  },
+  dependentSources: {
+    // By hand, seed 7: 20 V = 3.9k·i + 3vₓ + 5.6k·i with vₓ = 3.9k·i, so i = 20 V / 21.2k = 943 μA.
+    easy: ["io = 2.61 mA", "io = 2.86 mA", "io = 943 μA", "io = 782 μA"],
+    medium: ["io = −4.63 mA, vo = −17.5 V", "vo = −7.01 V, ps = 6.37 mW", "vo = 5.96 V, ps = 66.0 mW", "io = −6.80 mA, vo = 17.7 V"],
+    hard: [
+      "VTh = 7.17 V, RTh = 5.34 kΩ, Pmax = 2.41 mW",
+      "VTh = 710 mV, RTh = 6.71 kΩ, Pmax = 18.8 μW",
+      "VTh = 14.9 V, RTh = 8.92 kΩ, Pmax = 6.25 mW",
+      "VTh = 15.5 V, RTh = 2.29 kΩ, Pmax = 26.3 mW",
+    ],
+  },
+};
+
+// Any change to generation output for a URL already shared must fail here, and so must a template
+// that no pin draws.
+test("pinned worksheets keep their answers and draw every registered template", () => {
+  const pinned = new Set<string>();
+  for (const topic of availableTopics) {
+    for (const difficulty of DIFFICULTIES) {
+      const problems = buildWorksheet({ version: 1, difficulty, topics: [topic], seeds: PINNED_SEEDS });
+      assert.deepEqual(problems.map(answerLine), PINS[topic][difficulty], `${topic} ${difficulty}`);
+      for (const problem of problems) pinned.add(problem.templateId);
+    }
+  }
+  const registered = Object.values(templatesByTopic).flatMap((templates) => templates.map((t) => t.id));
+  assert.deepEqual([...pinned].sort(), registered.sort());
 });
 
 // By hand, with n3 the node between E1 and R3. E1 holds vₓ − n3 = 0.5vₓ, so n3 = vₓ/2. Around the
