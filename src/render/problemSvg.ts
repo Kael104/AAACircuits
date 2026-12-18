@@ -25,6 +25,14 @@ function questionRuns({ label, quantity }: Question): Run[] {
       return ["Find ", label, `, the power ${quantity.sense} by `, partLabel(quantity.part), "."];
     case "nodeVoltage":
       return ["Find ", label, ", the voltage at the marked node with respect to ground."];
+    case "theveninVoltage":
+      return ["Find ", label, ", the Thévenin voltage between terminals a and b."];
+    case "theveninResistance":
+      return ["Find ", label, ", the Thévenin resistance seen from terminals a and b."];
+    case "nortonCurrent":
+      return ["Find ", label, ", the Norton current from a to b."];
+    case "maxPower":
+      return ["Find ", label, ", the most power a load resistor across a and b can absorb."];
     default: {
       const _exhaustive: never = quantity;
       return _exhaustive;

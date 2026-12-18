@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatValue } from "./format.ts";
+import { formatGain, formatValue } from "./format.ts";
 
 const MU = "\u03bc";
 const MINUS = "\u2212";
@@ -38,6 +38,21 @@ test("rounding up carries across a prefix boundary", () => {
 test("zero has no sign and no prefix", () => {
   assert.equal(formatValue(0, "V"), "0.00 V");
   assert.equal(formatValue(-0, "A"), "0.00 A");
+});
+
+test("a gain prints up to three significant figures with no trailing zeros and no unit", () => {
+  const cases: [number, string][] = [
+    [2, "2"],
+    [0.5, "0.5"],
+    [500, "500"],
+    [0.02, "0.02"],
+    [1e-3, "0.001"],
+    [2.5, "2.5"],
+    [0.0333333, "0.0333"],
+    [1234, "1230"],
+    [-4, `${MINUS}4`],
+  ];
+  for (const [gain, expected] of cases) assert.equal(formatGain(gain), expected, String(gain));
 });
 
 test("the minus is U+2212 and micro is Greek mu U+03BC, never the hyphen or the micro sign", () => {

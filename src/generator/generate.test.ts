@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Part, PartId } from "../solver/circuit.ts";
 import { formatValue } from "./format.ts";
 import { answerDraft, generateProblem } from "./generate.ts";
-import type { Difficulty, Problem, WorksheetSpec } from "./model.ts";
+import type { Difficulty, Draft, Problem, Unit, WorksheetSpec } from "./model.ts";
 import { createRng, deriveSeed } from "./rng.ts";
 import { structuralProblems } from "./schematic.ts";
 import { templatesByTopic } from "./templates/index.ts";
+import { referenceDraft } from "./testing/referenceDraft.ts";
 import { buildWorksheet } from "./worksheet.ts";
 
 const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"];
@@ -22,7 +24,11 @@ test("every seed gives a deterministic, structurally sound problem", () => {
     for (const seed of SEEDS) {
       const problem = generated(difficulty, seed);
       assert.deepEqual(generated(difficulty, seed), problem);
-      assert.deepEqual(structuralProblems(problem.schematic), [], `${difficulty} seed ${seed}`);
+      assert.deepEqual(
+        structuralProblems(problem.schematic, problem.answers.map((a) => a.question)),
+        [],
+        `${difficulty} seed ${seed}`,
+      );
       assert.equal(problem.seed, seed);
       assert.equal(problem.templateId, "seriesParallel");
     }
@@ -162,7 +168,15 @@ function ladderAnswers(problem: Problem): number[] {
         assert.equal(quantity.part, source.id);
         return quantity.sense === "delivered" ? delivered : -delivered;
       case "nodeVoltage":
-        return assert.fail("the ladder asks no node voltages");
+      case "theveninVoltage":
+      case "theveninResistance":
+      case "nortonCurrent":
+      case "maxPower":
+        return assert.fail(`the ladder asks no ${quantity.kind}`);
+      default: {
+        const _exhaustive: never = quantity;
+        return _exhaustive;
+      }
     }
   });
 }
@@ -203,4 +217,52 @@ test("pinned worksheets keep their answers", () => {
     "ix = 753 μA, vo = −1.18 V, ps = 30.6 mW",
     "ix = 1.25 mA, vo = 3.40 V, ps = 27.1 mW",
   ]);
+});
+
+// By hand, with n3 the node between E1 and R3. E1 holds vₓ − n3 = 0.5vₓ, so n3 = vₓ/2. Around the
+// supernode of E1's two ends, iₓ from R1 and 3iₓ from F1 come in, vₓ/2k leaves through R2 and the
+// rest leaves through R3, with iₓ = (10 − vₓ)/2k from R1.
+// Port open: R3 carries nothing, so 4iₓ = vₓ/2k, giving iₓ = 1 mA, vₓ = 8 V and V_Th = n3 = 4 V.
+// Port shorted: R3 carries n3/1.8k = vₓ/3.6k, so 4iₓ = vₓ/2k + vₓ/3.6k, giving iₓ = 1.4 mA,
+// vₓ = 7.2 V and I_N = 3.6 V / 1.8k = 2 mA.
+// R_Th = 4 V / 2 mA = 2 kΩ, and P_max = (4 V)² / (4 · 2 kΩ) = 2 mW.
+test("port answers of the reference draft match a hand analysis", () => {
+  const answers = answerDraft(referenceDraft);
+  if (answers === null) assert.fail("the reference draft is accepted");
+  const expected: [number, Unit][] = [
+    [4, "V"],
+    [2000, "Ω"],
+    [2e-3, "A"],
+    [2e-3, "W"],
+  ];
+  assert.equal(answers.length, expected.length);
+  answers.forEach((answer, k) => {
+    const [want, unit] = expected[k] ?? assert.fail(`no answer ${k}`);
+    assert.equal(answer.unit, unit);
+    assert.ok(Math.abs(answer.value - want) <= 1e-9 * want, `${answer.question.label.main}: ${answer.value} vs ${want}`);
+  });
+  assert.deepEqual(
+    answers.map((a) => formatValue(a.value, a.unit)),
+    ["4.00 V", "2.00 kΩ", "2.00 mA", "2.00 mW"],
+  );
+});
+
+function withPart(draft: Draft, id: PartId, change: (part: Part) => Part): Draft {
+  const parts = draft.schematic.circuit.parts.map((p) => (p.id === id ? change(p) : p));
+  return { ...draft, schematic: { ...draft.schematic, circuit: { parts } } };
+}
+
+test("a port no independent source drives, or one with a negative resistance, gets no answers", () => {
+  const [, resistance, norton] = referenceDraft.questions;
+  if (resistance === undefined || norton === undefined) assert.fail("the reference draft asks R_Th and I_N");
+  const powered = (volts: number) => withPart(referenceDraft, "V1", (p) => (p.kind === "voltageSource" ? { ...p, volts } : p));
+  assert.equal(answerDraft(powered(0)), null);
+  // 10 μV still gives R_Th = 2 kΩ, but only through I_N = 2 nA, below the smallest current answer.
+  assert.equal(answerDraft({ ...powered(10e-6), questions: [resistance] }), null);
+  assert.notEqual(answerDraft({ ...powered(10e-3), questions: [resistance] }), null);
+  // E1 = 7vₓ turns n3 to −6vₓ: V_Th = −48 V over R_Th = 1.8k − 6/2.5 mS = −600 Ω, so I_N = 80 mA.
+  const negative = withPart(referenceDraft, "E1", (p) => (p.kind === "vcvs" ? { ...p, gain: 7 } : p));
+  assert.equal(answerDraft(negative), null);
+  assert.equal(answerDraft({ ...negative, questions: [norton] }), null);
+  assert.notEqual(answerDraft({ ...referenceDraft, questions: [norton] }), null);
 });

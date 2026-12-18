@@ -1,6 +1,6 @@
-import type { Part, PartId } from "../../solver/circuit.ts";
-import type { Difficulty, Draft, GridKey, Question, Rng, Template } from "../model.ts";
-import { gridKey } from "../schematic.ts";
+import type { Part, PartId } from "../../../solver/circuit.ts";
+import type { Difficulty, Draft, GridKey, Question, Rng, Template } from "../../model.ts";
+import { gridKey } from "../../schematic.ts";
 
 // A source on the left feeds a ladder drawn left to right between a top rail and a grounded
 // bottom rail. A series section is a resistor on the top rail; a shunt section spans the rails.
@@ -123,7 +123,7 @@ function build(rng: Rng, difficulty: Difficulty): Draft {
       .map((q) => q.part),
   );
   const parts = resistors.map((r) => (reversed.has(r.id) ? { ...r, a: r.b, b: r.a } : r));
-  return { schematic: { circuit: { parts: [source, ...parts] }, wires, ground: bottom(0) }, questions };
+  return { schematic: { circuit: { parts: [source, ...parts] }, wires, ground: bottom(0), controlMarks: [] }, questions };
 }
 
 export const seriesParallel: Template = { id: "seriesParallel", topic: "dcResistive", build };

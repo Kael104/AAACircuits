@@ -1,6 +1,6 @@
-import { formatValue } from "../generator/format.ts";
+import { formatGain, formatValue } from "../generator/format.ts";
 import type { Label, Question, Schematic } from "../generator/model.ts";
-import { pointOf } from "../generator/schematic.ts";
+import { controlMarksOf, pointOf, portsOf } from "../generator/schematic.ts";
 import type { Point } from "../generator/schematic.ts";
 import type { Part, PartId, PartKind } from "../solver/circuit.ts";
 import { num, partLabel, textSvg } from "./text.ts";
@@ -46,20 +46,23 @@ function symbolOf(kind: PartKind): { outline: Outline; inner: Inner } {
   }
 }
 
-// A dependent source's gain multiplies a controlling quantity the schematic does not name, so it shows no value.
-function valueText(part: Part): string | null {
+// A dependent source reads as its gain times the label of its control mark: "2iₓ", "0.5vₓ".
+function valueText(schematic: Schematic, part: Part): readonly Run[] {
   switch (part.kind) {
     case "resistor":
-      return formatValue(part.ohms, "Ω");
+      return [formatValue(part.ohms, "Ω")];
     case "voltageSource":
-      return formatValue(part.volts, "V");
+      return [formatValue(part.volts, "V")];
     case "currentSource":
-      return formatValue(part.amps, "A");
+      return [formatValue(part.amps, "A")];
     case "vcvs":
     case "vccs":
     case "ccvs":
-    case "cccs":
-      return null;
+    case "cccs": {
+      const [mark] = controlMarksOf(schematic, part) ?? [];
+      if (mark === undefined) throw new Error(`${part.id} has no control mark`);
+      return [formatGain(part.gain), mark.label];
+    }
     default: {
       const _exhaustive: never = part;
       return _exhaustive;
@@ -67,7 +70,8 @@ function valueText(part: Part): string | null {
   }
 }
 
-type Ink = { strokes: string[]; fills: string[]; texts: string[] };
+// Terminals are painted white over the wire that ends in them.
+type Ink = { strokes: string[]; fills: string[]; terminals: string[]; texts: string[] };
 
 // A part's own coordinates: t runs along the part from a to b, s runs toward its label side.
 type Frame = { mid: Point; along: Point; out: Point; halfLength: number; halfWidth: number };
@@ -118,7 +122,7 @@ function textCenteredAt(ink: Ink, runs: readonly Run[], c: Point): void {
   text(ink, runs, { x: c.x, y: c.y + HALF_X_HEIGHT }, "middle");
 }
 
-function drawPart(ink: Ink, part: Part, a: Point, b: Point, out: Point): Frame {
+function drawPart(ink: Ink, part: Part, value: readonly Run[], a: Point, b: Point, out: Point): Frame {
   const { outline, inner } = symbolOf(part.kind);
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const f: Frame = {
@@ -140,8 +144,7 @@ function drawPart(ink: Ink, part: Part, a: Point, b: Point, out: Point): Frame {
     minusSign(ink, at(f, 0.45 * hl, 0), 3.5);
   }
   if (inner === "arrow") arrow(ink, at(f, -0.62 * hl, 0), at(f, 0.62 * hl, 0));
-  const value = valueText(part);
-  textBeside(ink, f, hw + 6, value === null ? [[partLabel(part.id)]] : [[partLabel(part.id)], [value]]);
+  textBeside(ink, f, hw + 6, [[partLabel(part.id)], value]);
   return f;
 }
 
@@ -164,20 +167,36 @@ function drawGround(ink: Ink, g: Point): void {
   [11, 7, 3].forEach((half, i) => ink.strokes.push(line({ x: g.x - half, y: g.y + 10 + 4 * i }, { x: g.x + half, y: g.y + 10 + 4 * i })));
 }
 
+const TERMINAL_RADIUS = 3.5;
+const RIGHT: Point = { x: 1, y: 0 };
+const SIDES: readonly Point[] = [RIGHT, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }];
+
+// An open terminal lettered on a side no part or wire leaves from, straight past the wire that
+// ends in it when there is one. `taken` holds the unit directions of those parts and wires.
+function drawTerminal(ink: Ink, p: Point, letter: string, taken: readonly Point[]): void {
+  ink.terminals.push(circle(p, TERMINAL_RADIUS));
+  const free = (side: Point) => !taken.some((t) => t.x === side.x && t.y === side.y);
+  const side = [...taken.map((t) => ({ x: -t.x, y: -t.y })), ...SIDES].find(free) ?? RIGHT;
+  const gap = TERMINAL_RADIUS + 4;
+  if (side.y === 0) text(ink, [letter], { x: p.x + side.x * gap, y: p.y + HALF_X_HEIGHT }, side.x > 0 ? "start" : "end");
+  else text(ink, [letter], { x: p.x, y: side.y > 0 ? p.y + gap + 9 : p.y - gap }, "middle");
+}
+
 function required<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   const value = map.get(key);
   if (value === undefined) throw new Error(`the schematic has no ${String(key)}`);
   return value;
 }
 
-// The schematic laid out in a box `width` wide, with the marks for the asked questions.
+// The schematic laid out in a box `width` wide, with its control marks and the marks for the asked questions.
 export function schematicFigure(
   schematic: Schematic,
   questions: readonly Question[],
   width: number,
 ): { body: string; height: number } {
   const { parts } = schematic.circuit;
-  const ends = [...parts.flatMap((p) => [p.a, p.b]), ...schematic.wires.flat()];
+  const segments = [...parts.map((p): readonly [string, string] => [p.a, p.b]), ...schematic.wires];
+  const ends = segments.flat();
   const grid = [...ends, schematic.ground].map(pointOf);
   const [minX, maxX] = [Math.min(...grid.map((p) => p.x)), Math.max(...grid.map((p) => p.x))];
   const [minY, maxY] = [Math.min(...grid.map((p) => p.y)), Math.max(...grid.map((p) => p.y))];
@@ -188,13 +207,13 @@ export function schematicFigure(
     return { x: left + (p.x - minX) * unit, y: TOP_ROOM + (p.y - minY) * unit };
   };
 
-  const ink: Ink = { strokes: [], fills: [], texts: [] };
+  const ink: Ink = { strokes: [], fills: [], terminals: [], texts: [] };
   for (const [p, q] of schematic.wires) ink.strokes.push(line(toPx(p), toPx(q)));
   const frames = new Map<PartId, Frame>(
     parts.map((part) => {
       const [a, b] = [pointOf(part.a), pointOf(part.b)];
       const out = a.x === b.x ? { x: a.x === minX ? -1 : 1, y: 0 } : { x: 0, y: a.y === maxY ? 1 : -1 };
-      return [part.id, drawPart(ink, part, toPx(part.a), toPx(part.b), out)];
+      return [part.id, drawPart(ink, part, valueText(schematic, part), toPx(part.a), toPx(part.b), out)];
     }),
   );
   const degree = new Map<string, number>();
@@ -202,7 +221,7 @@ export function schematicFigure(
   for (const [point, count] of degree) if (count >= 3) ink.fills.push(circle(toPx(point), 3));
   drawGround(ink, toPx(schematic.ground));
 
-  for (const { label, quantity } of questions) {
+  for (const { label, quantity } of [...schematic.controlMarks, ...questions]) {
     switch (quantity.kind) {
       case "current":
         drawCurrentMark(ink, required(frames, quantity.part), label);
@@ -218,6 +237,11 @@ export function schematicFigure(
         text(ink, [label], { x: p.x + 6, y: p.y - 7 }, "start");
         break;
       }
+      case "theveninVoltage":
+      case "theveninResistance":
+      case "nortonCurrent":
+      case "maxPower":
+        break;
       default: {
         const _exhaustive: never = quantity;
         return _exhaustive;
@@ -225,9 +249,23 @@ export function schematicFigure(
     }
   }
 
+  const directionsFrom = (key: string): Point[] =>
+    segments
+      .flatMap(([p, q]) => (p === key ? [q] : q === key ? [p] : []))
+      .map((other) => {
+        const [from, to] = [pointOf(key), pointOf(other)];
+        return { x: Math.sign(to.x - from.x), y: Math.sign(to.y - from.y) };
+      });
+  const terminal = (key: string, letter: string) => drawTerminal(ink, toPx(key), letter, directionsFrom(key));
+  for (const { a, b } of portsOf(questions)) {
+    terminal(a, "a");
+    terminal(b, "b");
+  }
+
   const body =
     `<g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ink.strokes.join("")}</g>` +
     `<g fill="black" stroke="none">${ink.fills.join("")}</g>` +
+    (ink.terminals.length > 0 ? `<g fill="white" stroke="black" stroke-width="1.5">${ink.terminals.join("")}</g>` : "") +
     ink.texts.join("");
   return { body, height: Math.ceil(TOP_ROOM + (maxY - minY) * unit + BOTTOM_ROOM) };
 }
