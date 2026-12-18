@@ -10,7 +10,14 @@ import { DIFFICULTY_NAMES, TOPIC_NAMES } from "../render/names.ts";
 import { problemSvg } from "../render/problemSvg.ts";
 
 type Settings = Parameters<typeof newWorksheet>[0];
-type Download = { state: "idle" } | { state: "working" } | { state: "failed"; message: string };
+type Download = { state: "idle" } | { state: "working" } | { state: "done" } | { state: "failed"; message: string };
+
+const DOWNLOAD_STATUS: Record<Download["state"], string> = {
+  idle: "",
+  working: "Preparing PDF…",
+  done: "PDF downloaded.",
+  failed: "",
+};
 
 const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"];
 const COUNTS = Array.from({ length: 10 }, (_, i) => i + 1);
@@ -44,6 +51,7 @@ function Worksheet({ spec }: { spec: WorksheetSpec }) {
   const [paper, setPaper] = useState<Paper>("a4");
   const [download, setDownload] = useState<Download>({ state: "idle" });
   const svgs = useMemo(() => buildWorksheet(spec).map((problem, i) => problemSvg(problem, { number: i + 1 }).svg), [spec]);
+  const working = download.state === "working";
 
   const remake = (change: Partial<Settings>) =>
     showWorksheet(newWorksheet({ difficulty: spec.difficulty, topics: spec.topics, count: spec.seeds.length, ...change }), "push");
@@ -56,12 +64,13 @@ function Worksheet({ spec }: { spec: WorksheetSpec }) {
   const regenerate = (index: number) => showWorksheet({ ...spec, seeds: spec.seeds.with(index, randomSeed()) }, "push");
 
   const downloadPdf = async () => {
+    if (working) return;
     setDownload({ state: "working" });
     try {
       const { downloadWorksheetPdf } = await import("../pdf/exportPdf.ts");
       const url = `${window.location.origin}${window.location.pathname}?${worksheetSearch(spec)}`;
       await downloadWorksheetPdf({ spec, url, paper });
-      setDownload({ state: "idle" });
+      setDownload({ state: "done" });
     } catch (error) {
       setDownload({ state: "failed", message: error instanceof Error ? error.message : String(error) });
     }
@@ -69,20 +78,19 @@ function Worksheet({ spec }: { spec: WorksheetSpec }) {
 
   return (
     <div className="app">
-      <aside className="panel">
+      <aside className="panel" aria-label="Worksheet settings">
         <section className="group">
-          <fieldset>
+          <fieldset aria-describedby="topics-hint">
             <legend>Topics</legend>
+            <p id="topics-hint" className="hint">
+              Choose at least one.
+            </p>
             {availableTopics.map((topic) => {
               const checked = spec.topics.includes(topic);
+              const locked = checked && spec.topics.length === 1;
               return (
-                <label key={topic}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={checked && spec.topics.length === 1}
-                    onChange={() => toggleTopic(topic)}
-                  />
+                <label key={topic} title={locked ? "At least one topic must stay selected" : undefined}>
+                  <input type="checkbox" checked={checked} disabled={locked} onChange={() => toggleTopic(topic)} />
                   {TOPIC_NAMES[topic]}
                 </label>
               );
@@ -130,20 +138,23 @@ function Worksheet({ spec }: { spec: WorksheetSpec }) {
               ))}
             </div>
           </fieldset>
-          <button type="button" className="primary" disabled={download.state === "working"} onClick={() => void downloadPdf()}>
-            {download.state === "working" ? "Preparing PDF…" : "Download PDF"}
+          <button type="button" className="primary" aria-disabled={working} onClick={() => void downloadPdf()}>
+            {working ? "Preparing PDF…" : "Download PDF"}
           </button>
+          <p className="visually-hidden" role="status">
+            {DOWNLOAD_STATUS[download.state]}
+          </p>
           {download.state === "failed" && (
             <p className="error" role="alert">
-              Could not make the PDF: {download.message}
+              Could not make the PDF: {download.message}. Please try again.
             </p>
           )}
         </section>
       </aside>
-      <ol className="problems">
+      <ol className="problems" aria-label="Problems">
         {svgs.map((svg, i) => (
           <li key={i} className="problem">
-            <div className="figure" dangerouslySetInnerHTML={{ __html: svg }} />
+            <figure key={spec.seeds[i]} className="figure" aria-label={`Problem ${i + 1}`} dangerouslySetInnerHTML={{ __html: svg }} />
             <button type="button" aria-label={`Regenerate problem ${i + 1}`} onClick={() => regenerate(i)}>
               Regenerate
             </button>

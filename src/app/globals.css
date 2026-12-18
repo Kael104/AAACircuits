@@ -9,8 +9,12 @@
   --muted: #5b6573;
   --line: #d5dae0;
   --accent: #1f5fbf;
+  --accent-dark: #174a96;
   --surface: #fff;
   --background: #f3f5f7;
+  --error: #a12a2a;
+  color-scheme: light;
+  accent-color: var(--accent);
 }
 
 * {
@@ -24,38 +28,58 @@ body {
   background: var(--background);
 }
 
-main {
+a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 24px 16px 64px;
+  padding: 32px 16px 24px;
 }
 
-.intro h1 {
+.masthead {
+  margin-bottom: 24px;
+}
+
+.masthead h1 {
   margin: 0;
   font-size: 1.75rem;
+  line-height: 1.2;
 }
 
-.intro p {
-  margin: 4px 0 24px;
-  max-width: 60ch;
+.tagline {
+  margin: 4px 0 0;
+  font-size: 1.125rem;
+}
+
+.how {
+  max-width: 68ch;
+  margin: 8px 0 0;
   color: var(--muted);
+}
+
+.colophon {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.colophon p {
+  margin: 0 0 4px;
 }
 
 .app {
   display: grid;
   gap: 24px;
-}
-
-@media (min-width: 860px) {
-  .app {
-    grid-template-columns: 260px minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .panel {
-    position: sticky;
-    top: 16px;
-  }
 }
 
 .panel,
@@ -73,6 +97,7 @@ main {
 
 .group {
   display: grid;
+  align-content: start;
   gap: 16px;
 }
 
@@ -81,9 +106,34 @@ main {
   border-top: 1px solid var(--line);
 }
 
+@media (min-width: 560px) and (max-width: 859px) {
+  .panel {
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  .group + .group {
+    padding: 0 0 0 24px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+
+@media (min-width: 860px) {
+  .app {
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .panel {
+    position: sticky;
+    top: 16px;
+  }
+}
+
 fieldset {
   display: grid;
-  gap: 6px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -92,35 +142,75 @@ fieldset {
 legend,
 .name {
   padding: 0;
-  margin-bottom: 6px;
   font-weight: 600;
+}
+
+.hint {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 label {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
+}
+
+label:has(input:disabled),
+input:disabled {
+  cursor: not-allowed;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface) center / 14px no-repeat;
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+input[type="checkbox"]:disabled:checked {
+  border-color: var(--muted);
+  background-color: var(--muted);
+}
+
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+  }
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-}
-
-.row .name {
-  margin: 0;
+  gap: 0 16px;
 }
 
 select,
 button {
+  min-height: 40px;
   font: inherit;
 }
 
 select {
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--muted);
   border-radius: 6px;
   background: var(--surface);
   color: inherit;
@@ -128,15 +218,15 @@ select {
 
 button {
   padding: 8px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--muted);
   border-radius: 6px;
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-  border-color: var(--muted);
+button:hover {
+  background: var(--background);
 }
 
 button.primary {
@@ -145,14 +235,18 @@ button.primary {
   color: #fff;
 }
 
-button:disabled {
-  cursor: default;
-  opacity: 0.6;
+button.primary:hover {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
+}
+
+button[aria-disabled="true"] {
+  cursor: progress;
 }
 
 .error {
   margin: 0;
-  color: #a12a2a;
+  color: var(--error);
 }
 
 .problems {
@@ -173,12 +267,59 @@ button:disabled {
   justify-self: end;
 }
 
+.figure {
+  margin: 0;
+  animation: appear 0.5s ease-out;
+}
+
 .figure svg {
   display: block;
   width: 100%;
   height: auto;
 }
 
+@keyframes appear {
+  from {
+    opacity: 0.2;
+  }
+}
+
+@media (max-width: 559px) {
+  .page {
+    padding: 20px 8px 16px;
+  }
+
+  .masthead,
+  .colophon {
+    padding-inline: 8px;
+  }
+
+  .app {
+    gap: 16px;
+  }
+
+  .problems {
+    gap: 12px;
+  }
+
+  .problem {
+    padding: 8px 0;
+  }
+
+  .problem button {
+    margin-right: 8px;
+  }
+}
+
 .status {
   color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
