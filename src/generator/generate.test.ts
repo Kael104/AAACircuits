@@ -35,10 +35,6 @@ test("every seed gives a deterministic, structurally sound problem", () => {
   }
 });
 
-test("topics without templates give no problem", () => {
-  assert.equal(generateProblem({ topic: "thevenin", seed: 1, difficulty: "easy" }), null);
-});
-
 const E12_OHMS = /^(10|12|15|18|22|27|33|39|47|56|68|82)0*$/;
 
 test("difficulty sets the parts, their values and the questions", () => {

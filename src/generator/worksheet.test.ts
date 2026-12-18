@@ -39,8 +39,7 @@ test("the parser rejects anything that is not a canonical spec", () => {
     "v=1&d=m&t=&s=1",
     "v=1&d=m&s=1",
     "v=1&d=m&t=ohmsLaw&s=1",
-    "v=1&d=m&t=nodalMesh&s=1",
-    "v=1&d=m&t=dcResistive.nodalMesh&s=1",
+    "v=1&d=m&t=dcResistive.ohmsLaw&s=1",
     "v=1&d=m&t=dcResistive.dcResistive&s=1",
     "v=1&d=m&t=dcResistive",
     "v=1&d=m&t=dcResistive&s=",
@@ -77,7 +76,7 @@ test("a new worksheet has the requested number of fresh 32-bit seeds", () => {
 });
 
 test("only topics with a template are offered, and each template sits under its own topic", () => {
-  assert.deepEqual(availableTopics, ["dcResistive"]);
+  assert.deepEqual(availableTopics, ["dcResistive", "nodalMesh", "thevenin", "dependentSources"]);
   for (const [topic, templates] of Object.entries(templatesByTopic)) {
     for (const template of templates) assert.equal(template.topic, topic);
   }

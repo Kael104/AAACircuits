@@ -88,7 +88,8 @@ test("problem SVGs are well-formed, self-contained and label every part and ever
     }
     for (const { question } of problem.answers) {
       const label = written(question.label);
-      if (question.quantity.kind !== "power") assert.ok(texts.includes(label), `${label} is drawn`);
+      if ("port" in question.quantity) assert.ok(texts.includes("a") && texts.includes("b"), "the port is lettered");
+      else if (question.quantity.kind !== "power") assert.ok(texts.includes(label), `${label} is drawn`);
       assert.ok(texts.some((t) => t.startsWith(`Find ${label}, `)), `${label} is asked`);
     }
     assert.ok(texts.includes("7."));
