@@ -6,6 +6,7 @@ import { answerDraft, generateProblem } from "./generate.ts";
 import type { Difficulty, Draft, Problem, Unit, WorksheetSpec } from "./model.ts";
 import { createRng, deriveSeed } from "./rng.ts";
 import { structuralProblems } from "./schematic.ts";
+import { seriesParallel } from "./templates/dcResistive/seriesParallel.ts";
 import { templatesByTopic } from "./templates/index.ts";
 import { referenceDraft } from "./testing/referenceDraft.ts";
 import { buildWorksheet } from "./worksheet.ts";
@@ -19,7 +20,17 @@ function generated(difficulty: Difficulty, seed: number): Problem {
   return problem;
 }
 
+// The seriesParallel template's own draft for a seed, so its tests hold however the topic picks templates.
+function seriesParallelProblem(difficulty: Difficulty, seed: number): Problem {
+  const draft = seriesParallel.build(createRng(seed), difficulty);
+  const answers = answerDraft(draft);
+  if (answers === null) assert.fail(`seriesParallel rejects its ${difficulty} draft for seed ${seed}`);
+  return { topic: "dcResistive", templateId: seriesParallel.id, seed, difficulty, schematic: draft.schematic, answers };
+}
+
 test("every seed gives a deterministic, structurally sound problem", () => {
+  const ids = templatesByTopic.dcResistive.map((t) => t.id);
+  const picked = new Set<string>();
   for (const difficulty of DIFFICULTIES) {
     for (const seed of SEEDS) {
       const problem = generated(difficulty, seed);
@@ -30,9 +41,11 @@ test("every seed gives a deterministic, structurally sound problem", () => {
         `${difficulty} seed ${seed}`,
       );
       assert.equal(problem.seed, seed);
-      assert.equal(problem.templateId, "seriesParallel");
+      assert.ok(ids.includes(problem.templateId), problem.templateId);
+      picked.add(problem.templateId);
     }
   }
+  assert.deepEqual([...picked].sort(), [...ids].sort(), "every dcResistive template is picked");
 });
 
 test("topics without templates give no problem", () => {
@@ -47,7 +60,7 @@ test("difficulty sets the parts, their values and the questions", () => {
   const sources = new Set<string>();
   for (const difficulty of DIFFICULTIES) {
     for (const seed of SEEDS) {
-      const { schematic, answers } = generated(difficulty, seed);
+      const { schematic, answers } = seriesParallelProblem(difficulty, seed);
       const [source, ...rest] = schematic.circuit.parts;
       const resistors = rest.flatMap((p) => (p.kind === "resistor" ? [p.ohms] : []));
       assert.equal(resistors.length, rest.length, "one source, everything else resistors");
@@ -92,8 +105,7 @@ test("difficulty sets the parts, their values and the questions", () => {
 });
 
 test("attempt acceptance rate", (t) => {
-  const [template] = templatesByTopic.dcResistive;
-  if (template === undefined) assert.fail("dcResistive has a template");
+  const template = seriesParallel;
   for (const difficulty of DIFFICULTIES) {
     let attempts = 0;
     for (const seed of Array.from({ length: 5000 }, (_, i) => i + 1)) {
@@ -184,7 +196,7 @@ function ladderAnswers(problem: Problem): number[] {
 test("answers match a series-parallel analysis of the drawing", () => {
   for (const difficulty of DIFFICULTIES) {
     for (const seed of [...SEEDS.slice(0, 300), 0, 0xffffffff]) {
-      const problem = generated(difficulty, seed);
+      const problem = seriesParallelProblem(difficulty, seed);
       const expected = ladderAnswers(problem);
       problem.answers.forEach((answer, k) => {
         const want = expected[k] ?? NaN;
