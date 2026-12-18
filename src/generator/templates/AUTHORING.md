@@ -8,7 +8,7 @@ A template turns a seeded `Rng` into a circuit drawing and its questions. Read t
 - `build(rng, difficulty)` returns a `Draft`. Take every random choice from `rng`, so that one seed always rebuilds the same problem.
 - `generateProblem` calls `build` up to 50 times and keeps the first draft that `answerDraft` accepts. `answerDraft` rejects a draft when `structuralProblems(schematic, questions)` is not empty, when the circuit has no unique solution, or when an answer is outside the bounds in [`generate.ts`](../generate.ts). The bounds are 1 μA to 10 A, 1 mV to 1 kV, 1 μW to 1 kW, and 1 Ω to 10 MΩ.
 - [`templates.spice.test.ts`](../templates.spice.test.ts) builds every registered template from seeds 1 to 200 at each difficulty. It fails when fewer than 90% of those drafts are accepted. It also checks every accepted answer against ngspice, so you do not compute answers by hand.
-- A new template in a topic changes which template old seeds pick. In `dcResistive`, the pinned worksheets in `generate.test.ts` then fail. Ask the lead before you change those pins.
+- A new template in a topic changes which template old seeds pick, so the pinned worksheets in `generate.test.ts` fail. New pins must draw every registered template, the new one included. Ask the lead before you change them.
 
 ## The grid
 
