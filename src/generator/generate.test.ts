@@ -6,6 +6,7 @@ import { answerDraft, generateProblem } from "./generate.ts";
 import type { Difficulty, Draft, Problem, Unit, WorksheetSpec } from "./model.ts";
 import { createRng, deriveSeed } from "./rng.ts";
 import { structuralProblems } from "./schematic.ts";
+import { seriesParallel } from "./templates/dcResistive/seriesParallel.ts";
 import { templatesByTopic } from "./templates/index.ts";
 import { referenceDraft } from "./testing/referenceDraft.ts";
 import { buildWorksheet } from "./worksheet.ts";
@@ -19,7 +20,17 @@ function generated(difficulty: Difficulty, seed: number): Problem {
   return problem;
 }
 
+// The seriesParallel template's own draft for a seed, so its tests hold however the topic picks templates.
+function seriesParallelProblem(difficulty: Difficulty, seed: number): Problem {
+  const draft = seriesParallel.build(createRng(seed), difficulty);
+  const answers = answerDraft(draft);
+  if (answers === null) assert.fail(`seriesParallel rejects its ${difficulty} draft for seed ${seed}`);
+  return { topic: "dcResistive", templateId: seriesParallel.id, seed, difficulty, schematic: draft.schematic, answers };
+}
+
 test("every seed gives a deterministic, structurally sound problem", () => {
+  const ids = templatesByTopic.dcResistive.map((t) => t.id);
+  const picked = new Set<string>();
   for (const difficulty of DIFFICULTIES) {
     for (const seed of SEEDS) {
       const problem = generated(difficulty, seed);
@@ -30,9 +41,11 @@ test("every seed gives a deterministic, structurally sound problem", () => {
         `${difficulty} seed ${seed}`,
       );
       assert.equal(problem.seed, seed);
-      assert.equal(problem.templateId, "seriesParallel");
+      assert.ok(ids.includes(problem.templateId), problem.templateId);
+      picked.add(problem.templateId);
     }
   }
+  assert.deepEqual([...picked].sort(), [...ids].sort(), "every dcResistive template is picked");
 });
 
 const E12_OHMS = /^(10|12|15|18|22|27|33|39|47|56|68|82)0*$/;
@@ -43,7 +56,7 @@ test("difficulty sets the parts, their values and the questions", () => {
   const sources = new Set<string>();
   for (const difficulty of DIFFICULTIES) {
     for (const seed of SEEDS) {
-      const { schematic, answers } = generated(difficulty, seed);
+      const { schematic, answers } = seriesParallelProblem(difficulty, seed);
       const [source, ...rest] = schematic.circuit.parts;
       const resistors = rest.flatMap((p) => (p.kind === "resistor" ? [p.ohms] : []));
       assert.equal(resistors.length, rest.length, "one source, everything else resistors");
@@ -88,8 +101,7 @@ test("difficulty sets the parts, their values and the questions", () => {
 });
 
 test("attempt acceptance rate", (t) => {
-  const [template] = templatesByTopic.dcResistive;
-  if (template === undefined) assert.fail("dcResistive has a template");
+  const template = seriesParallel;
   for (const difficulty of DIFFICULTIES) {
     let attempts = 0;
     for (const seed of Array.from({ length: 5000 }, (_, i) => i + 1)) {
@@ -180,7 +192,7 @@ function ladderAnswers(problem: Problem): number[] {
 test("answers match a series-parallel analysis of the drawing", () => {
   for (const difficulty of DIFFICULTIES) {
     for (const seed of [...SEEDS.slice(0, 300), 0, 0xffffffff]) {
-      const problem = generated(difficulty, seed);
+      const problem = seriesParallelProblem(difficulty, seed);
       const expected = ladderAnswers(problem);
       problem.answers.forEach((answer, k) => {
         const want = expected[k] ?? NaN;
@@ -196,22 +208,23 @@ function answerKey(spec: WorksheetSpec): string[] {
   );
 }
 
-// Any change to generation output for a URL already shared must fail here. Easy seed 1 by hand:
-// 23 V into 8.2k + 2.7k ∥ 10k = 10.33k gives 2.23 mA through R1.
+// Any change to generation output for a URL already shared must fail here. Hard seed 2 by hand:
+// I2's 5 mA and I3's 4 mA come into the top node and I1's 2 mA leaves, so 7 mA flows down through
+// R1's 2.2k, the node sits at 15.4 V, and I2 delivers 15.4 V × 5 mA = 77.0 mW.
 test("pinned worksheets keep their answers", () => {
   const spec = (difficulty: Difficulty): WorksheetSpec => ({ version: 1, difficulty, topics: ["dcResistive"], seeds: [1, 2, 3, 0xffffffff] });
-  assert.deepEqual(answerKey(spec("easy")), ["ix = 2.23 mA", "vo = 4.63 V", "ix = 1.05 mA", "ix = 1.47 mA"]);
+  assert.deepEqual(answerKey(spec("easy")), ["ix = 1.00 mA", "ix = 1.00 mA", "v = 1.80 V", "vo = 3.96 V"]);
   assert.deepEqual(answerKey(spec("medium")), [
-    "ix = −223 μA, vo = 2.23 V",
-    "ix = −3.90 mA, vo = 3.90 V",
-    "ix = 2.21 mA, vo = 1.47 V",
-    "ix = 1.19 mA, vo = 3.21 V",
+    "v = −1.50 V, ps = −1.50 mW",
+    "v = −1.94 V, ps = 5.82 mW",
+    "v = 1.53 V, ix = 1.53 mA",
+    "vo = 5.20 V, vx = 8.09 V",
   ]);
   assert.deepEqual(answerKey(spec("hard")), [
-    "ix = −438 μA, vo = 4.38 V, ps = 67.3 mW",
-    "ix = −581 μA, vo = 1.12 V, ps = 3.41 mW",
-    "ix = 753 μA, vo = −1.18 V, ps = 30.6 mW",
-    "ix = 1.25 mA, vo = 3.40 V, ps = 27.1 mW",
+    "v = 990 mV, ix = 450 μA, ps = −990 μW",
+    "v = 15.4 V, ix = 7.00 mA, ps = 77.0 mW",
+    "v = −2.70 V, ix = 1.00 mA, ps = 10.8 mW",
+    "vo = 3.73 V, ix = 2.09 mA, ps = 41.7 mW",
   ]);
 });
 

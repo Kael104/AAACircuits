@@ -1,6 +1,8 @@
 import type { Part, PartId } from "../../../solver/circuit.ts";
 import type { Difficulty, Draft, GridKey, Question, Rng, Template } from "../../model.ts";
 import { gridKey } from "../../schematic.ts";
+import { NARROW, REVERSE_CHANCE, WIDE, amps, shuffle, volts } from "./values.ts";
+import type { Resistor } from "./values.ts";
 
 // A source on the left feeds a ladder drawn left to right between a top rail and a grounded
 // bottom rail. A series section is a resistor on the top rail; a shunt section spans the rails.
@@ -10,20 +12,6 @@ type Ladder = {
   sections: readonly Section[];
   ohms: readonly [number, ...number[]];
 };
-type Resistor = Extract<Part, { kind: "resistor" }>;
-
-const E12 = [10, 12, 15, 18, 22, 27, 33, 39, 47, 56, 68, 82];
-
-function e12(lo: number, hi: number): readonly [number, ...number[]] {
-  const [first, ...rest] = [1, 10, 100, 1000, 10000]
-    .flatMap((decade) => E12.map((m) => m * decade))
-    .filter((ohms) => ohms >= lo && ohms <= hi);
-  if (first === undefined) throw new Error(`no E12 value between ${lo} and ${hi}`);
-  return [first, ...rest];
-}
-
-const NARROW = e12(1000, 10000);
-const WIDE = e12(470, 47000);
 
 // A current source stays on the narrow range: up to 5 mA into at most 10 kΩ keeps every voltage under 50 V.
 const LADDERS: Record<Difficulty, readonly [Ladder, ...Ladder[]]> = {
@@ -40,9 +28,6 @@ const LADDERS: Record<Difficulty, readonly [Ladder, ...Ladder[]]> = {
   ],
 };
 
-// Easy problems keep the natural direction, so a beginner's answers come out positive.
-const REVERSE_CHANCE: Record<Difficulty, number> = { easy: 0, medium: 0.3, hard: 0.3 };
-
 const RAIL_GAP = 3;
 const SECTION_WIDTH = 3;
 
@@ -55,13 +40,6 @@ const powerDeliveredBy = (part: PartId): Question => ({
   label: { main: "p", sub: "s" },
   quantity: { kind: "power", part, sense: "delivered" },
 });
-
-function shuffle<T>(rng: Rng, items: readonly T[]): T[] {
-  return items
-    .map((item) => ({ item, key: rng.float() }))
-    .sort((p, q) => p.key - q.key)
-    .map(({ item }) => item);
-}
 
 // Resistors point the way current naturally flows: a on the left of the top rail, a at the top of a shunt.
 function drawLadder(rng: Rng, ladder: Ladder): { resistors: Resistor[]; wires: (readonly [GridKey, GridKey])[] } {
@@ -95,8 +73,8 @@ function build(rng: Rng, difficulty: Difficulty): Draft {
   const ladder = rng.pick(LADDERS[difficulty]);
   const source: Part =
     ladder.source === "voltage"
-      ? { kind: "voltageSource", id: "V1", a: top(0), b: bottom(0), volts: rng.int(5, 24) }
-      : { kind: "currentSource", id: "I1", a: bottom(0), b: top(0), amps: rng.int(1, 5) / 1000 };
+      ? { kind: "voltageSource", id: "V1", a: top(0), b: bottom(0), volts: volts(rng) }
+      : { kind: "currentSource", id: "I1", a: bottom(0), b: top(0), amps: amps(rng) };
   const { resistors, wires } = drawLadder(rng, ladder);
   const [first, second] = shuffle(rng, resistors);
   if (first === undefined || second === undefined) throw new Error("every ladder has at least two resistors");
