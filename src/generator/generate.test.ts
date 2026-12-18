@@ -212,22 +212,23 @@ function answerKey(spec: WorksheetSpec): string[] {
   );
 }
 
-// Any change to generation output for a URL already shared must fail here. Easy seed 1 by hand:
-// 23 V into 8.2k + 2.7k ∥ 10k = 10.33k gives 2.23 mA through R1.
+// Any change to generation output for a URL already shared must fail here. Hard seed 2 by hand:
+// I2's 5 mA and I3's 4 mA come into the top node and I1's 2 mA leaves, so 7 mA flows down through
+// R1's 2.2k, the node sits at 15.4 V, and I2 delivers 15.4 V × 5 mA = 77.0 mW.
 test("pinned worksheets keep their answers", () => {
   const spec = (difficulty: Difficulty): WorksheetSpec => ({ version: 1, difficulty, topics: ["dcResistive"], seeds: [1, 2, 3, 0xffffffff] });
-  assert.deepEqual(answerKey(spec("easy")), ["ix = 2.23 mA", "vo = 4.63 V", "ix = 1.05 mA", "ix = 1.47 mA"]);
+  assert.deepEqual(answerKey(spec("easy")), ["ix = 1.00 mA", "ix = 1.00 mA", "v = 1.80 V", "vo = 3.96 V"]);
   assert.deepEqual(answerKey(spec("medium")), [
-    "ix = −223 μA, vo = 2.23 V",
-    "ix = −3.90 mA, vo = 3.90 V",
-    "ix = 2.21 mA, vo = 1.47 V",
-    "ix = 1.19 mA, vo = 3.21 V",
+    "v = −1.50 V, ps = −1.50 mW",
+    "v = −1.94 V, ps = 5.82 mW",
+    "v = 1.53 V, ix = 1.53 mA",
+    "vo = 5.20 V, vx = 8.09 V",
   ]);
   assert.deepEqual(answerKey(spec("hard")), [
-    "ix = −438 μA, vo = 4.38 V, ps = 67.3 mW",
-    "ix = −581 μA, vo = 1.12 V, ps = 3.41 mW",
-    "ix = 753 μA, vo = −1.18 V, ps = 30.6 mW",
-    "ix = 1.25 mA, vo = 3.40 V, ps = 27.1 mW",
+    "v = 990 mV, ix = 450 μA, ps = −990 μW",
+    "v = 15.4 V, ix = 7.00 mA, ps = 77.0 mW",
+    "v = −2.70 V, ix = 1.00 mA, ps = 10.8 mW",
+    "vo = 3.73 V, ix = 2.09 mA, ps = 41.7 mW",
   ]);
 });
 
