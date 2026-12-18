@@ -21,6 +21,7 @@
     "typescript": "^7.1.2"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "jspdf": "^4.2.1",
     "next": "^16.5.3",
     "react": "^19.3.1",
