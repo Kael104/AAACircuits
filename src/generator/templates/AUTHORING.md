@@ -14,7 +14,7 @@ A template turns a seeded `Rng` into a circuit drawing and its questions. Read t
 
 - A grid key is `"x,y"` in whole units, and y grows downward. The drawing is the circuit. Wires join points into one node.
 - Each part is one horizontal or vertical segment from `a` to `b`. No point may sit in the middle of another segment. A dot marks each point where three or more segments meet.
-- Space sections 3 units apart, as `seriesParallel` does. Keep the drawing 10 units wide or less. The figure is 500 px wide, so a wider drawing shrinks.
+- Space sections 3 units apart, as `seriesParallel` does. Keep the drawing 10 units wide or less. The figure is 500 px wide, so a wider drawing shrinks. Keep it 3 units tall: two problems share an A4 page, and a taller drawing no longer prints at full size. Keep parts off the bottom rail, whose labels would crowd the first question line.
 - A vertical part in the leftmost column has its name and value on the left. Other vertical parts have them on the right. A horizontal part on the bottom row has them below, and other horizontal parts have them above. Current and voltage marks go on the other side.
 - Put `ground` on the bottom rail. Name parts `R1`, `V1`, `I1`, `E1` (a vcvs), `G1` (a vccs), `H1` (a ccvs), or `F1` (a cccs). The digits print as subscripts.
 - A current flows from `a` to `b` and is drawn as an arrow from `a` to `b`. A voltage is v(a) − v(b), with + at `a`. Swap `a` and `b` to reverse an arrow or a polarity.
