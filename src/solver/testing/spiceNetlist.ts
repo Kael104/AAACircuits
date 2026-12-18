@@ -70,7 +70,8 @@ export async function runSpice(sim: Simulation, netlist: Netlist): Promise<Spice
   const result = await sim.runSim();
   const complaints = sim.getError().filter((line) => line.trim() !== "");
   if (complaints.length > 0) throw new Error(`ngspice complained:\n${complaints.join("\n")}`);
-  if (!result.header.startsWith(`Title: ${netlist.title}\n`)) throw new Error(`stale ngspice result:\n${result.header}`);
+  // ngspice lowercases the title it echoes back.
+  if (!result.header.startsWith(`Title: ${netlist.title.toLowerCase()}\n`)) throw new Error(`stale ngspice result:\n${result.header}`);
   if (result.dataType !== "real") throw new Error(`expected real .op data, got ${result.dataType}`);
 
   const vectors = new Map(result.data.map((d) => [d.name.toLowerCase(), d.values[0]]));
