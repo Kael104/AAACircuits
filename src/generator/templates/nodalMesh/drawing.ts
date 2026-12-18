@@ -6,7 +6,7 @@ import { gridKey, pointOf, toCircuit } from "../../schematic.ts";
 // Templates build parts with ids that name their role ("shared", "into a"); `finish` gives them
 // their printed names.
 
-const OHMS = [1000, 1200, 1500, 1800, 2200, 2700, 3300, 3900, 4700, 5600, 6800, 8200, 10000] as const;
+const OHMS: readonly [number, ...number[]] = [1000, 1200, 1500, 1800, 2200, 2700, 3300, 3900, 4700, 5600, 6800, 8200, 10000];
 
 // Easy problems keep every answer positive; harder ones sometimes ask against the current.
 export const REVERSE_CHANCE: Record<Difficulty, number> = { easy: 0, medium: 0.3, hard: 0.3 };
