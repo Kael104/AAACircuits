@@ -57,6 +57,10 @@ export function chain(...points: readonly GridKey[]): (readonly [GridKey, GridKe
 export const currentThrough = (part: PartId, sub: string): Question => ({ label: { main: "i", sub }, quantity: { kind: "current", part } });
 export const voltageAcross = (part: PartId, sub: string): Question => ({ label: { main: "v", sub }, quantity: { kind: "voltage", part } });
 export const nodeVoltage = (node: GridKey, sub: string): Question => ({ label: { main: "v", sub }, quantity: { kind: "nodeVoltage", node } });
+export const powerDeliveredBy = (part: PartId): Question => ({
+  label: { main: "p", sub: "s" },
+  quantity: { kind: "power", part, sense: "delivered" },
+});
 
 export function shuffle<T>(rng: Rng, items: readonly T[]): T[] {
   return items
@@ -96,7 +100,7 @@ export function finish(
   const parts = circuit.parts.map((part) => ({ ...part, id: named(part.id) }));
   const [first, ...rest] = questions.map(({ label, quantity }): Question => ({
     label,
-    quantity: quantity.kind === "current" || quantity.kind === "voltage" ? { ...quantity, part: named(quantity.part) } : quantity,
+    quantity: "part" in quantity ? { ...quantity, part: named(quantity.part) } : quantity,
   }));
   if (first === undefined) throw new Error("a draft has at least one question");
   const asked = new Set([first, ...rest].flatMap(({ quantity }) => ("part" in quantity ? [quantity.part] : [])));
