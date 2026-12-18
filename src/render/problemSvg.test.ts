@@ -157,6 +157,70 @@ test("every part kind, control marks, a node voltage and text needing escapes re
   assert.ok(texts.includes("Find v_{a}, the voltage at the marked node with respect to ground."));
 });
 
+// V1 and I1 carry voltage marks. I1 and R3 lie on the bottom rail, so their names and values print below it.
+const bottomRail: Problem = {
+  topic: "nodalMesh",
+  templateId: "handDrawn",
+  seed: 0,
+  difficulty: "hard",
+  schematic: {
+    circuit: {
+      parts: [
+        { kind: "voltageSource", id: "V1", a: "0,0", b: "0,3", volts: 12 },
+        { kind: "resistor", id: "R1", a: "0,0", b: "3,0", ohms: 1000 },
+        { kind: "resistor", id: "R2", a: "3,0", b: "3,3", ohms: 2200 },
+        { kind: "currentSource", id: "I1", a: "3,3", b: "0,3", amps: 2e-3 },
+        { kind: "resistor", id: "R3", a: "3,3", b: "6,3", ohms: 1500 },
+        { kind: "resistor", id: "R4", a: "6,0", b: "6,3", ohms: 4700 },
+      ],
+    },
+    wires: [["3,0", "6,0"]],
+    ground: "0,3",
+    controlMarks: [],
+  },
+  answers: [
+    { question: { label: { main: "v", sub: "o" }, quantity: { kind: "voltage", part: "I1" } }, value: 1, unit: "V" },
+    { question: { label: { main: "v", sub: "s" }, quantity: { kind: "voltage", part: "V1" } }, value: 1, unit: "V" },
+    { question: { label: { main: "i", sub: "x" }, quantity: { kind: "current", part: "R3" } }, value: 1e-3, unit: "A" },
+  ],
+};
+
+type Placed = { text: string; x: number; y: number };
+type Line = { x1: number; y1: number; x2: number; y2: number };
+
+function geometry(svg: string): { texts: Placed[]; lines: Line[] } {
+  const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement ?? assert.fail("no root element");
+  const elements = descendants(root);
+  const at = (e: Element, name: string) => Number(e.getAttribute(name));
+  return {
+    texts: elements.filter((e) => e.tagName === "text").map((e) => ({ text: typeset(e), x: at(e, "x"), y: at(e, "y") })),
+    lines: elements.filter((e) => e.tagName === "line").map((e) => ({ x1: at(e, "x1"), y1: at(e, "y1"), x2: at(e, "x2"), y2: at(e, "y2") })),
+  };
+}
+
+test("labels under the bottom rail stay clear of the first question", () => {
+  const { texts } = geometry(problemSvg(bottomRail, { number: 1 }).svg);
+  const question = (t: Placed) => t.text.startsWith("Find ") || t.text === "1.";
+  const firstQuestion = Math.min(...texts.filter(question).map((t) => t.y));
+  // 13 px capitals rise 10 px above their baseline and a label's descender drops 3 px, leaving 12 px of air.
+  for (const label of texts.filter((t) => !question(t))) assert.ok(firstQuestion - label.y >= 25, `${label.text} at y=${label.y}, question at ${firstQuestion}`);
+});
+
+test("a voltage mark on a source keeps its + and − clear of its label", () => {
+  const { texts, lines } = geometry(problemSvg(bottomRail, { number: 1 }).svg);
+  for (const name of ["v_{o}", "v_{s}"]) {
+    const label = texts.find((t) => t.text === name) ?? assert.fail(`${name} is drawn`);
+    const centre = { x: label.x, y: label.y - 4 };
+    const signs = lines
+      .filter((l) => Math.hypot(l.x2 - l.x1, l.y2 - l.y1) === 7)
+      .map((l) => ({ x: (l.x1 + l.x2) / 2 - centre.x, y: (l.y1 + l.y2) / 2 - centre.y }))
+      .filter((d) => (Math.abs(d.x) < 0.1 || Math.abs(d.y) < 0.1) && Math.hypot(d.x, d.y) < 30);
+    assert.ok(signs.length >= 3, `${name} has a + and a −`);
+    // Half a label, a 3.5 px sign and 4 px of air.
+    for (const d of signs) assert.ok(Math.hypot(d.x, d.y) >= 15, `${name}: a sign ${Math.hypot(d.x, d.y).toFixed(1)} px from the label's centre`);
+  }
+});
+
 test("the reference draft shows gains on its control marks, one lettered port, and the port questions", () => {
   const answers = answerDraft(referenceDraft) ?? assert.fail("the reference draft is accepted");
   const problem: Problem = { topic: "thevenin", templateId: "reference", seed: 0, difficulty: "hard", schematic: referenceDraft.schematic, answers };

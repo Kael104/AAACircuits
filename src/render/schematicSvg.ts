@@ -3,18 +3,24 @@ import type { Label, Question, Schematic } from "../generator/model.ts";
 import { controlMarksOf, pointOf, portsOf } from "../generator/schematic.ts";
 import type { Point } from "../generator/schematic.ts";
 import type { Part, PartId, PartKind } from "../solver/circuit.ts";
-import { num, partLabel, textSvg } from "./text.ts";
-import type { Anchor, Run } from "./text.ts";
+import { num, partLabel, textBounds, textSvg } from "./text.ts";
+import type { Anchor, Run, TextSpec } from "./text.ts";
 
 const MAX_UNIT = 40;
 const SIDE_ROOM = 84;
-// Fits a name and a value stacked above a source on the top rail.
-const TOP_ROOM = 54;
-const BOTTOM_ROOM = 38;
+// Above the highest ink, so nothing touches the figure's top edge.
+const TOP_MARGIN = 4;
+const STROKE_WIDTH = 1.5;
 const LABEL_SIZE = 12;
 const LABEL_LINE = 15;
 // From a 12 px baseline to the visual middle of lowercase-and-digit text.
 const HALF_X_HEIGHT = 4;
+const SIGN_RADIUS = 3.5;
+const ARROW_HALF_WIDTH = 3.5;
+// Between a mark's label and the arrow or part it labels.
+const MARK_CLEARANCE = 3.5;
+// Between a voltage mark's label and its + and −.
+const SIGN_CLEARANCE = 6;
 
 type Outline = "zigzag" | "circle" | "diamond";
 type Inner = "none" | "polarity" | "arrow";
@@ -70,8 +76,13 @@ function valueText(schematic: Schematic, part: Part): readonly Run[] {
   }
 }
 
+type Path =
+  | { kind: "line"; from: Point; to: Point }
+  | { kind: "polyline" | "polygon"; points: readonly Point[] }
+  | { kind: "circle"; center: Point; r: number };
+
 // Terminals are painted white over the wire that ends in them.
-type Ink = { strokes: string[]; fills: string[]; terminals: string[]; texts: string[] };
+type Ink = { strokes: Path[]; fills: Path[]; terminals: Path[]; texts: TextSpec[] };
 
 // A part's own coordinates: t runs along the part from a to b, s runs toward its label side.
 type Frame = { mid: Point; along: Point; out: Point; halfLength: number; halfWidth: number };
@@ -80,31 +91,80 @@ function at(f: Frame, t: number, s: number): Point {
   return { x: f.mid.x + f.along.x * t + f.out.x * s, y: f.mid.y + f.along.y * t + f.out.y * s };
 }
 
-const pointsAttribute = (points: readonly Point[]) => points.map((p) => `${num(p.x)},${num(p.y)}`).join(" ");
-const line = (p: Point, q: Point) => `<line x1="${num(p.x)}" y1="${num(p.y)}" x2="${num(q.x)}" y2="${num(q.y)}"/>`;
-const circle = (p: Point, r: number) => `<circle cx="${num(p.x)}" cy="${num(p.y)}" r="${num(r)}"/>`;
+const line = (from: Point, to: Point): Path => ({ kind: "line", from, to });
+const circle = (center: Point, r: number): Path => ({ kind: "circle", center, r });
 
-function plusSign(ink: Ink, c: Point, r: number): void {
+function pathSvg(path: Path, dy: number): string {
+  switch (path.kind) {
+    case "line": {
+      const { from, to } = path;
+      return `<line x1="${num(from.x)}" y1="${num(from.y + dy)}" x2="${num(to.x)}" y2="${num(to.y + dy)}"/>`;
+    }
+    case "polyline":
+    case "polygon":
+      return `<${path.kind} points="${path.points.map((p) => `${num(p.x)},${num(p.y + dy)}`).join(" ")}"/>`;
+    case "circle":
+      return `<circle cx="${num(path.center.x)}" cy="${num(path.center.y + dy)}" r="${num(path.r)}"/>`;
+    default: {
+      const _exhaustive: never = path;
+      return _exhaustive;
+    }
+  }
+}
+
+function pathSpan(path: Path): { top: number; bottom: number } {
+  switch (path.kind) {
+    case "line":
+      return { top: Math.min(path.from.y, path.to.y), bottom: Math.max(path.from.y, path.to.y) };
+    case "polyline":
+    case "polygon": {
+      const ys = path.points.map((p) => p.y);
+      return { top: Math.min(...ys), bottom: Math.max(...ys) };
+    }
+    case "circle":
+      return { top: path.center.y - path.r, bottom: path.center.y + path.r };
+    default: {
+      const _exhaustive: never = path;
+      return _exhaustive;
+    }
+  }
+}
+
+// The highest and lowest ink: strokes at their full width, text by its font metrics.
+function verticalExtent(ink: Ink): { top: number; bottom: number } {
+  const stroked = [...ink.strokes, ...ink.terminals].map(pathSpan).map(({ top, bottom }) => ({
+    top: top - STROKE_WIDTH / 2,
+    bottom: bottom + STROKE_WIDTH / 2,
+  }));
+  const spans = [...stroked, ...ink.fills.map(pathSpan), ...ink.texts.map(textBounds)];
+  return { top: Math.min(...spans.map((s) => s.top)), bottom: Math.max(...spans.map((s) => s.bottom)) };
+}
+
+function plusSign(ink: Ink, c: Point): void {
+  const r = SIGN_RADIUS;
   ink.strokes.push(line({ x: c.x - r, y: c.y }, { x: c.x + r, y: c.y }), line({ x: c.x, y: c.y - r }, { x: c.x, y: c.y + r }));
 }
 
-function minusSign(ink: Ink, c: Point, r: number): void {
-  ink.strokes.push(line({ x: c.x - r, y: c.y }, { x: c.x + r, y: c.y }));
+function minusSign(ink: Ink, c: Point): void {
+  ink.strokes.push(line({ x: c.x - SIGN_RADIUS, y: c.y }, { x: c.x + SIGN_RADIUS, y: c.y }));
 }
 
 function arrow(ink: Ink, from: Point, to: Point): void {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   const d = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
-  const [head, half] = [7, 3.5];
+  const [head, half] = [7, ARROW_HALF_WIDTH];
   const base = { x: to.x - d.x * head, y: to.y - d.y * head };
   ink.strokes.push(line(from, base));
-  ink.fills.push(
-    `<polygon points="${pointsAttribute([to, { x: base.x - d.y * half, y: base.y + d.x * half }, { x: base.x + d.y * half, y: base.y - d.x * half }])}"/>`,
-  );
+  ink.fills.push({
+    kind: "polygon",
+    points: [to, { x: base.x - d.y * half, y: base.y + d.x * half }, { x: base.x + d.y * half, y: base.y - d.x * half }],
+  });
 }
 
+const labelText = (runs: readonly Run[], p: Point, anchor: Anchor): TextSpec => ({ runs, x: p.x, y: p.y, size: LABEL_SIZE, anchor });
+
 function text(ink: Ink, runs: readonly Run[], p: Point, anchor: Anchor): void {
-  ink.texts.push(textSvg({ runs, x: p.x, y: p.y, size: LABEL_SIZE, anchor }));
+  ink.texts.push(labelText(runs, p, anchor));
 }
 
 // Lines of text beside the part on its label side, `gap` clear of the part's axis.
@@ -118,8 +178,13 @@ function textBeside(ink: Ink, f: Frame, gap: number, lines: readonly (readonly R
   lines.forEach((runs, i) => text(ink, runs, { x: f.mid.x, y: first + i * LABEL_LINE }, "middle"));
 }
 
-function textCenteredAt(ink: Ink, runs: readonly Run[], c: Point): void {
-  text(ink, runs, { x: c.x, y: c.y + HALF_X_HEIGHT }, "middle");
+const centeredText = (runs: readonly Run[], c: Point): TextSpec => labelText(runs, { x: c.x, y: c.y + HALF_X_HEIGHT }, "middle");
+
+// How far a label centred on its point reaches from it along the unit axis `d`.
+function reach(label: Label, d: Point): number {
+  const box = textBounds(centeredText([label], { x: 0, y: 0 }));
+  if (d.x !== 0) return d.x > 0 ? box.right : -box.left;
+  return d.y > 0 ? box.bottom : -box.top;
 }
 
 function drawPart(ink: Ink, part: Part, value: readonly Run[], a: Point, b: Point, out: Point): Frame {
@@ -135,13 +200,13 @@ function drawPart(ink: Ink, part: Part, value: readonly Run[], a: Point, b: Poin
   ink.strokes.push(line(a, at(f, -hl, 0)), line(at(f, hl, 0), b));
   if (outline === "zigzag") {
     const peaks = [-5, -3, -1, 1, 3, 5].map((k, i) => at(f, (k * hl) / 6, i % 2 === 0 ? hw : -hw));
-    ink.strokes.push(`<polyline points="${pointsAttribute([at(f, -hl, 0), ...peaks, at(f, hl, 0)])}"/>`);
+    ink.strokes.push({ kind: "polyline", points: [at(f, -hl, 0), ...peaks, at(f, hl, 0)] });
   }
   if (outline === "circle") ink.strokes.push(circle(f.mid, hl));
-  if (outline === "diamond") ink.strokes.push(`<polygon points="${pointsAttribute([at(f, -hl, 0), at(f, 0, hw), at(f, hl, 0), at(f, 0, -hw)])}"/>`);
+  if (outline === "diamond") ink.strokes.push({ kind: "polygon", points: [at(f, -hl, 0), at(f, 0, hw), at(f, hl, 0), at(f, 0, -hw)] });
   if (inner === "polarity") {
-    plusSign(ink, at(f, -0.45 * hl, 0), 3.5);
-    minusSign(ink, at(f, 0.45 * hl, 0), 3.5);
+    plusSign(ink, at(f, -0.45 * hl, 0));
+    minusSign(ink, at(f, 0.45 * hl, 0));
   }
   if (inner === "arrow") arrow(ink, at(f, -0.62 * hl, 0), at(f, 0.62 * hl, 0));
   textBeside(ink, f, hw + 6, [[partLabel(part.id)], value]);
@@ -152,14 +217,17 @@ function drawPart(ink: Ink, part: Part, value: readonly Run[], a: Point, b: Poin
 function drawCurrentMark(ink: Ink, f: Frame, label: Label): void {
   const s = -(f.halfWidth + 8);
   arrow(ink, at(f, -11, s), at(f, 11, s));
-  textCenteredAt(ink, [label], at(f, 0, s - (f.out.y === 0 ? 13 : 12)));
+  ink.texts.push(centeredText([label], at(f, 0, s - ARROW_HALF_WIDTH - MARK_CLEARANCE - reach(label, f.out))));
 }
 
+// The + and − sit near the part's ends, or further out when the label would crowd them.
 function drawVoltageMark(ink: Ink, f: Frame, label: Label): void {
-  const s = -(f.halfWidth + 10);
-  plusSign(ink, at(f, -(f.halfLength - 3), s), 3.5);
-  minusSign(ink, at(f, f.halfLength - 3, s), 3.5);
-  textCenteredAt(ink, [label], at(f, 0, s));
+  const s = -(f.halfWidth + MARK_CLEARANCE + reach(label, f.out));
+  const halfLabel = Math.max(reach(label, f.along), reach(label, { x: -f.along.x, y: -f.along.y }));
+  const t = Math.max(f.halfLength - 3, halfLabel + SIGN_CLEARANCE + SIGN_RADIUS);
+  plusSign(ink, at(f, -t, s));
+  minusSign(ink, at(f, t, s));
+  ink.texts.push(centeredText([label], at(f, 0, s)));
 }
 
 function drawGround(ink: Ink, g: Point): void {
@@ -188,7 +256,8 @@ function required<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   return value;
 }
 
-// The schematic laid out in a box `width` wide, with its control marks and the marks for the asked questions.
+// The schematic laid out in a box `width` wide, with its control marks and the marks for the asked
+// questions. The box ends at the lowest ink.
 export function schematicFigure(
   schematic: Schematic,
   questions: readonly Question[],
@@ -204,7 +273,7 @@ export function schematicFigure(
   const left = (width - (maxX - minX) * unit) / 2;
   const toPx = (key: string): Point => {
     const p = pointOf(key);
-    return { x: left + (p.x - minX) * unit, y: TOP_ROOM + (p.y - minY) * unit };
+    return { x: left + (p.x - minX) * unit, y: (p.y - minY) * unit };
   };
 
   const ink: Ink = { strokes: [], fills: [], terminals: [], texts: [] };
@@ -262,10 +331,14 @@ export function schematicFigure(
     terminal(b, "b");
   }
 
+  // Laid out with the top row at y = 0, then moved down to sit TOP_MARGIN under the figure's top edge.
+  const { top, bottom } = verticalExtent(ink);
+  const dy = TOP_MARGIN - top;
+  const paths = (list: readonly Path[]) => list.map((p) => pathSvg(p, dy)).join("");
   const body =
-    `<g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ink.strokes.join("")}</g>` +
-    `<g fill="black" stroke="none">${ink.fills.join("")}</g>` +
-    (ink.terminals.length > 0 ? `<g fill="white" stroke="black" stroke-width="1.5">${ink.terminals.join("")}</g>` : "") +
-    ink.texts.join("");
-  return { body, height: Math.ceil(TOP_ROOM + (maxY - minY) * unit + BOTTOM_ROOM) };
+    `<g fill="none" stroke="black" stroke-width="${STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round">${paths(ink.strokes)}</g>` +
+    `<g fill="black" stroke="none">${paths(ink.fills)}</g>` +
+    (ink.terminals.length > 0 ? `<g fill="white" stroke="black" stroke-width="${STROKE_WIDTH}">${paths(ink.terminals)}</g>` : "") +
+    ink.texts.map((t) => textSvg({ ...t, y: t.y + dy })).join("");
+  return { body, height: Math.ceil(bottom + dy) };
 }
