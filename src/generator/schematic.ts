@@ -168,6 +168,13 @@ function crowdedParts(schematic: Schematic, questions: readonly Question[]): str
     .map(([part, count]) => `${part} carries ${count} current or voltage marks, asked or control, which would overlap`);
 }
 
+function unknownParts(schematic: Schematic, questions: readonly Question[]): string[] {
+  const ids = new Set(schematic.circuit.parts.map((part) => part.id));
+  return questions.flatMap(({ quantity }) =>
+    "part" in quantity && !ids.has(quantity.part) ? [`a question names ${quantity.part}, which is not in the circuit`] : [],
+  );
+}
+
 function portProblems(questions: readonly Question[], ends: ReadonlySet<string>, nodes: ReadonlyMap<string, NodeId>): string[] {
   const ports = portsOf(questions);
   return [
@@ -187,6 +194,7 @@ export function structuralProblems(schematic: Schematic, questions: readonly Que
   const ends = new Set(segments.flatMap(({ a, b }) => [a, b]));
   const nodes = nodeMap(schematic);
   return [
+    ...unknownParts(schematic, questions),
     ...controlProblems(schematic),
     ...crowdedParts(schematic, questions),
     ...portProblems(questions, ends, nodes),

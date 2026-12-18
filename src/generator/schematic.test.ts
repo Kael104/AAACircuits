@@ -4,6 +4,7 @@ import { GROUND } from "../solver/circuit.ts";
 import type { Circuit, Part, PartId } from "../solver/circuit.ts";
 import { solve } from "../solver/solve.ts";
 import type { ControlMark, GridKey, Port, Question, Schematic } from "./model.ts";
+import { answerDraft } from "./generate.ts";
 import { nodeOfPoint, structuralProblems, toCircuit } from "./schematic.ts";
 import { referenceDraft, referencePort } from "./testing/referenceDraft.ts";
 
@@ -55,6 +56,12 @@ test("a drawn divider solves to the hand-computed values", () => {
   assert.ok(Math.abs((result.solution.nodeVoltage.get(partOf(circuit, "R2").a) ?? NaN) - 8) < 1e-9);
   assert.ok(Math.abs((result.solution.partCurrent.get("R1") ?? NaN) - 2e-3) < 1e-12);
   assert.deepEqual(structuralProblems(divider, []), []);
+});
+
+test("a question about a part that is not in the circuit is a structural problem, not a crash", () => {
+  const asked = [{ label: { main: "p" }, quantity: { kind: "power", part: "R9", sense: "absorbed" } }] as const;
+  assert.deepEqual(structuralProblems(divider, asked), ["a question names R9, which is not in the circuit"]);
+  assert.equal(answerDraft({ schematic: divider, questions: asked }), null);
 });
 
 // V1 drives R1; E1 = 2·v(R1) drives R2 through the wires on the right, all over a grounded bottom rail.
