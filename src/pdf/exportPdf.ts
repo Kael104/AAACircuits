@@ -14,6 +14,11 @@ const FONT_FILE = "NotoSans-Regular.ttf";
 const FONT = "Noto Sans";
 const LINK_TEXT = "Open this worksheet online";
 const LINK_COLOR: [number, number, number] = [31, 95, 191];
+const TITLE_SIZE = 10;
+const TITLE_LINE_HEIGHT = 12;
+const LINK_SIZE = 9;
+// Room kept between the end of the title and the link.
+const HEADER_GAP = 16;
 
 async function fontBase64(): Promise<string> {
   const response = await fetch(FONT_URL);
@@ -36,12 +41,17 @@ async function drawSvg(doc: jsPDF, { item, box }: Placed<RenderedSvg>): Promise<
 
 function drawFrame(doc: jsPDF, frame: Frame, { title, url, page, pages }: { title: string; url: string; page: number; pages: number }) {
   doc.setFont(FONT, "normal");
-  doc.setFontSize(10);
-  doc.setTextColor(0);
-  doc.text(title, frame.left, frame.headerBaseline);
-  doc.setFontSize(9);
+  doc.setFontSize(LINK_SIZE);
+  const linkWidth = doc.getTextWidth(LINK_TEXT);
   doc.setTextColor(...LINK_COLOR);
-  doc.textWithLink(LINK_TEXT, frame.right - doc.getTextWidth(LINK_TEXT), frame.headerBaseline, { url });
+  doc.textWithLink(LINK_TEXT, frame.right - linkWidth, frame.headerBaseline, { url });
+  // A long title wraps to fit left of the link; extra lines stack upward so the last sits on the baseline.
+  doc.setFontSize(TITLE_SIZE);
+  doc.setTextColor(0);
+  const lines: string[] = doc.splitTextToSize(title, frame.right - frame.left - linkWidth - HEADER_GAP);
+  for (const [i, line] of lines.entries()) {
+    doc.text(line, frame.left, frame.headerBaseline - (lines.length - 1 - i) * TITLE_LINE_HEIGHT);
+  }
   doc.setDrawColor(160);
   doc.setLineWidth(0.5);
   doc.line(frame.left, frame.ruleY, frame.right, frame.ruleY);
